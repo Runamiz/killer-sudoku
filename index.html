@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Killer Sudoku</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Killer Sudoku">
+<style>
+/* 레이아웃: 세로 화면은 상단 정보 → 보드 → 도구 → 숫자 줄(스크린샷 배치),
+   가로 화면은 보드 왼쪽 + 오른쪽 열(정보, 도구, 3×3 숫자, 조합 도우미). 스크롤 없음. */
+:root {
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --ink: #15181d;
+  --ink-dim: #7d8594;
+  --grid-thin: #c8cfdc;
+  --grid-thick: #2a2e35;
+  --cage: #3c414a;
+  --digit: #3557a8;
+  --accent: #3557a8;
+  --accent-ink: #ffffff;
+  --sel: #bfdaf7;
+  --peer: #e4e9f2;
+  --same: #c9d6ee;
+  --dup: #f7d9d6;
+  --err: #d0352a;
+  --line: #e1e5ec;
+  --pill: #a3aab6;
+  --overlay: rgba(20, 24, 32, 0.4);
+  --font: -apple-system, "SF Pro Text", "Apple SD Gothic Neo", "Helvetica Neue", Arial, sans-serif;
+  --num: -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171c; --panel: #1a1e24; --ink: #e8ebf0; --ink-dim: #8e96a3;
+    --grid-thin: #353b45; --grid-thick: #c3c9d3; --cage: #9aa2ae;
+    --digit: #8fb0f5; --accent: #6f98f0; --accent-ink: #0d1526;
+    --sel: #2d4a78; --peer: #222a36; --same: #2c3e60; --dup: #4d2622; --err: #ff6f63;
+    --line: #2b313a; --pill: #5a6270; --overlay: rgba(0, 0, 0, 0.55);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171c; --panel: #1a1e24; --ink: #e8ebf0; --ink-dim: #8e96a3;
+  --grid-thin: #353b45; --grid-thick: #c3c9d3; --cage: #9aa2ae;
+  --digit: #8fb0f5; --accent: #6f98f0; --accent-ink: #0d1526;
+  --sel: #2d4a78; --peer: #222a36; --same: #2c3e60; --dup: #4d2622; --err: #ff6f63;
+  --line: #2b313a; --pill: #5a6270; --overlay: rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font);
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+button:focus-visible, .cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app {
+  height: 100%;
+  display: grid; justify-content: center; align-content: center;
+  grid-template-columns: var(--size);
+  grid-template-areas: "head" "board" "tools" "pad" "combo";
+  row-gap: clamp(10px, 1.8vh, 22px);
+  padding-block: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  --size: min(calc(100vw - 32px), calc(100dvh - 300px));
+}
+.side { display: contents; }
+.app.withcombo { --size: min(calc(100vw - 32px), calc(100dvh - 370px)); }
+@media (orientation: landscape) {
+  .app, .app.withcombo {
+    --side: clamp(260px, 30vw, 380px);
+    --size: min(calc(100dvh - 32px), calc(100vw - 32px - var(--side) - 40px));
+    grid-template-columns: var(--size) var(--side);
+    grid-template-areas: "board side";
+    column-gap: 40px; align-items: center;
+  }
+  .side { grid-area: side; display: flex; flex-direction: column; gap: 28px; }
+}
+
+/* 상단 정보 */
+.head { grid-area: head; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.stat { display: flex; flex-direction: column; gap: 4px; }
+.stat .k { font-size: 14px; color: var(--ink-dim); }
+.stat .v { font-size: 20px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.stat.right { align-items: flex-end; }
+button.stat { text-align: left; }
+.head .mid { display: flex; gap: 6px; }
+.iconbtn { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--ink-dim); }
+.iconbtn svg { width: 24px; height: 24px; }
+
+/* 보드 */
+.board {
+  grid-area: board; position: relative;
+  width: var(--size); height: var(--size);
+  display: grid; grid-template-columns: repeat(9, 1fr); grid-template-rows: repeat(9, 1fr);
+  border: 3px solid var(--grid-thick); background: var(--panel);
+  --cell: calc((var(--size) - 6px) / 9);
+}
+.cell {
+  position: relative; background: var(--panel);
+  border-right: 1px solid var(--grid-thin); border-bottom: 1px solid var(--grid-thin);
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.cell.c8 { border-right: 0; }
+.cell.r8 { border-bottom: 0; }
+.cell.bx { border-right: 2px solid var(--grid-thick); }
+.cell.by { border-bottom: 2px solid var(--grid-thick); }
+@media (hover: hover) { .cell:hover { box-shadow: inset 0 0 0 2px var(--same); } }
+.cell.peer { background: var(--peer); }
+.cell.same { background: var(--same); }
+.cell.dup { background: var(--dup); }
+.cell.sel { background: var(--sel); }
+.cages { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.cages path { fill: none; stroke: var(--cage); stroke-width: 2.2; stroke-dasharray: 6 4.5; }
+.sum {
+  position: absolute; top: 0; left: 0; z-index: 2;
+  font-size: calc(var(--cell) * 0.22); line-height: 1; font-weight: 600; color: var(--ink);
+  background: inherit; padding: 3px 3px 2px 4px; border-bottom-right-radius: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.sum.bad { color: var(--err); }
+.val { font-family: var(--num); font-size: calc(var(--cell) * 0.62); font-weight: 400; color: var(--digit); line-height: 1; }
+.val.wrong { color: var(--err); }
+.val.hint { color: var(--ink); }
+.notes {
+  position: absolute; inset: 20% 8% 6% 8%;
+  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  font-size: calc(var(--cell) * 0.21); color: var(--ink-dim); line-height: 1;
+}
+.notes span { display: flex; align-items: center; justify-content: center; }
+.notes span.hl { color: var(--digit); font-weight: 700; }
+
+/* 도구 */
+.tools { grid-area: tools; display: grid; grid-template-columns: repeat(4, 1fr); }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; color: var(--ink-dim); font-size: 15px; border-radius: 12px; }
+@media (hover: hover) { .tool:hover, .iconbtn:hover, .pad button:hover { background: var(--peer); } }
+.tool .ic { position: relative; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; }
+.tool svg { width: 34px; height: 34px; }
+.tool .pill {
+  position: absolute; top: -6px; left: 26px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em;
+  background: var(--pill); color: #fff; border-radius: 999px; padding: 3px 7px; border: 2px solid var(--bg);
+}
+.tool.on .pill { background: var(--accent); color: var(--accent-ink); }
+.tool.on { color: var(--accent); }
+
+/* 숫자 */
+.pad { grid-area: pad; display: grid; grid-template-columns: repeat(9, 1fr); }
+.pad button {
+  font-family: var(--num); font-size: clamp(36px, calc(var(--size) / 9 * 0.72), 72px); font-weight: 400;
+  color: var(--digit); line-height: 1.15; border-radius: 12px; padding: 4px 0;
+}
+.pad button.gone { visibility: hidden; }
+.notesmode .pad button { color: var(--ink-dim); }
+@media (orientation: landscape) {
+  .pad { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .pad button { font-size: clamp(36px, calc(var(--side) / 3 * 0.48), 64px); padding: 10px 0; }
+  .tool { font-size: 13px; }
+}
+
+/* 조합 도우미 */
+.combo { grid-area: combo; font-size: 13px; min-height: 52px; }
+.combo .h { color: var(--ink-dim); margin-bottom: 6px; }
+.combo .list { display: flex; flex-wrap: wrap; gap: 6px; }
+.combo .list span { font-variant-numeric: tabular-nums; padding: 3px 8px; border-radius: 6px; background: var(--peer); letter-spacing: 0.06em; }
+.combo .list span.no { opacity: 0.35; text-decoration: line-through; }
+
+/* 대화상자 */
+.overlay { position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+.dialog { background: var(--panel); color: var(--ink); border-radius: 18px; padding: 24px; max-width: 460px; width: 100%; max-height: calc(100% - 16px); overflow: auto; box-shadow: 0 20px 60px rgba(0,0,0,0.25); }
+.dialog h2 { margin: 0 0 6px; font-size: 22px; }
+.dialog p { margin: 0 0 18px; color: var(--ink-dim); line-height: 1.5; }
+.actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+.btn { padding: 11px 18px; border-radius: 12px; background: var(--peer); font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.diffs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.diffs .btn { padding: 16px 8px; }
+.toggles { display: flex; flex-direction: column; }
+.toggle { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.toggle:last-child { border-bottom: 0; }
+.toggle .t { display: flex; flex-direction: column; gap: 2px; }
+.toggle .t small { color: var(--ink-dim); font-size: 12px; }
+.toggle input { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; border-radius: 999px; background: var(--grid-thin); position: relative; cursor: pointer; transition: background 0.15s; margin: 0; }
+.toggle input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.3); transition: transform 0.15s; }
+.toggle input:checked { background: var(--accent); }
+.toggle input:checked::after { transform: translateX(18px); }
+.toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.keys { margin-top: 18px; font-size: 13px; color: var(--ink-dim); display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; }
+.keys kbd { font-family: var(--font); font-size: 12px; background: var(--peer); color: var(--ink); border-radius: 5px; padding: 2px 7px; justify-self: start; }
+.sechead { font-size: 13px; color: var(--ink-dim); margin: 18px 0 4px; }
+@media (prefers-reduced-motion: reduce) { .toggle input, .toggle input::after { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="board" id="board" aria-label="킬러 스도쿠 보드"></div>
+  <div class="side">
+  <div class="head">
+    <button class="stat" id="diffBtn" title="새 게임 (난이도 선택)">
+      <span class="k">난이도</span><span class="v" id="diffLabel">보통</span>
+    </button>
+    <div class="mid">
+      <button class="iconbtn" id="newBtn" title="새 게임" aria-label="새 게임">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/></svg>
+      </button>
+      <button class="iconbtn" id="setBtn" title="설정" aria-label="설정">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+    <div class="stat right"><span class="k">시간</span><span class="v" id="timer">0:00</span></div>
+  </div>
+  <div class="tools">
+    <button class="tool" id="undoBtn" title="실행 취소 (Z)">
+      <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 9.5A10 10 0 1 1 6 16"/><path d="M8 4v6h6"/></svg></span>실행 취소
+    </button>
+    <button class="tool" id="eraseBtn" title="지우기 (Backspace)">
+      <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 5.5l8 8L15 25H8l-3.5-3.5a2 2 0 0 1 0-2.8z"/><path d="M11.5 12.5l8 8"/><path d="M17 26h10"/></svg></span>지우기
+    </button>
+    <button class="tool" id="notesBtn" title="메모 (N, Shift+숫자)">
+      <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5l6 6L12 26H6v-6z"/><path d="M17.5 8.5l6 6"/><path d="M15 27h12"/></svg><span class="pill" id="notesPill">OFF</span></span>메모
+    </button>
+    <button class="tool" id="hintBtn" title="힌트 (H)">
+      <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22.5c0-2.5-4-4.5-4-9.5a8 8 0 0 1 16 0c0 5-4 7-4 9.5"/><path d="M12.5 26h7M14 29.5h4"/></svg></span>힌트
+    </button>
+  </div>
+
+  <div class="pad" id="pad"></div>
+  <div class="combo" id="combo"></div>
+  </div>
+</div>
+
+<div class="overlay" id="busy" hidden><div class="dialog"><h2>퍼즐 생성 중…</h2><p>해가 하나뿐인 퍼즐을 만들고 있어요.</p></div></div>
+
+<div class="overlay" id="newDlg" hidden>
+  <div class="dialog">
+    <h2>새 게임</h2>
+    <p id="newWarn">난이도를 고르세요.</p>
+    <div class="diffs">
+      <button class="btn" data-d="easy">쉬움</button>
+      <button class="btn" data-d="medium">보통</button>
+      <button class="btn" data-d="hard">어려움</button>
+    </div>
+    <div class="actions"><button class="btn" id="newCancel">취소</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="setDlg" hidden>
+  <div class="dialog">
+    <h2>설정</h2>
+    <div class="toggles" id="toggles"></div>
+    <div class="sechead">키보드 · 트랙패드</div>
+    <div class="keys">
+      <kbd>123 · QWE · ASD</kbd><span>1–9 입력 (숫자 키도 됨, 같은 숫자를 다시 누르면 지움)</span>
+      <kbd>Shift + 위 키</kbd><span>메모로 입력</span>
+      <kbd>N</kbd><span>메모 모드 켜기/끄기</span>
+      <kbd>I J K L · 방향키</kbd><span>칸 이동 (트랙패드로 클릭해도 선택)</span>
+      <kbd>Backspace</kbd><span>지우기</span>
+      <kbd>Z · ⌘Z</kbd><span>실행 취소</span>
+      <kbd>H</kbd><span>힌트</span>
+      <kbd>,</kbd><span>설정 열기 · <kbd>Esc</kbd> 닫기</span>
+    </div>
+    <div class="actions"><button class="btn primary" id="setClose">닫기</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="failed" hidden>
+  <div class="dialog">
+    <h2>퍼즐을 만들지 못했어요</h2>
+    <p>다시 시도하면 대부분 바로 만들어집니다.</p>
+    <div class="actions"><button class="btn primary" id="retry">다시 시도</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="win" hidden>
+  <div class="dialog" style="text-align:center">
+    <h2>완성!</h2>
+    <p id="winText"></p>
+    <div class="actions" style="justify-content:center"><button class="btn primary" id="winNew">새 게임</button></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ---------- 기본 도구 ---------- */
+const $ = s => document.querySelector(s);
+const rnd = n => Math.floor(Math.random() * n);
+const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const R = i => (i / 9) | 0, C = i => i % 9, B = i => ((R(i) / 3) | 0) * 3 + ((C(i) / 3) | 0);
+const NB = [];      // 상하좌우 이웃
+const PEERS = [];   // 같은 행/열/박스
+for (let i = 0; i < 81; i++) {
+  const n = [];
+  if (R(i) > 0) n.push(i - 9); if (R(i) < 8) n.push(i + 9);
+  if (C(i) > 0) n.push(i - 1); if (C(i) < 8) n.push(i + 1);
+  NB.push(n);
+  const p = [];
+  for (let j = 0; j < 81; j++) if (j !== i && (R(j) === R(i) || C(j) === C(i) || B(j) === B(i))) p.push(j);
+  PEERS.push(p);
+}
+const UNITS = [];
+for (let u = 0; u < 9; u++) {
+  UNITS.push([...Array(9).keys()].map(t => u * 9 + t));
+  UNITS.push([...Array(9).keys()].map(t => t * 9 + u));
+  UNITS.push([...Array(9).keys()].map(t => (((u / 3) | 0) * 3 + ((t / 3) | 0)) * 9 + (u % 3) * 3 + t % 3));
+}
+const POP = new Uint8Array(1024);
+for (let m = 1; m < 1024; m++) POP[m] = POP[m >> 1] + (m & 1);
+
+/* ---------- 퍼즐 생성 ---------- */
+function fullGrid() {
+  const g = new Array(81).fill(0), rm = new Array(9).fill(0), cm = new Array(9).fill(0), bm = new Array(9).fill(0);
+  (function fill(i) {
+    if (i === 81) return true;
+    const r = R(i), c = C(i), b = B(i);
+    for (const d of shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9])) {
+      const bit = 1 << d;
+      if ((rm[r] | cm[c] | bm[b]) & bit) continue;
+      g[i] = d; rm[r] |= bit; cm[c] |= bit; bm[b] |= bit;
+      if (fill(i + 1)) return true;
+      rm[r] &= ~bit; cm[c] &= ~bit; bm[b] &= ~bit;
+    }
+    g[i] = 0; return false;
+  })(0);
+  return g;
+}
+
+const DIFF = {
+  // maxCage: 케이지 최대 칸 수, singles: 1칸 케이지 최소 개수
+  easy:   { min: 2, max: 3, maxCage: 3, singles: 2 },
+  medium: { min: 2, max: 4, maxCage: 4, singles: 1 },
+  hard:   { min: 2, max: 4, maxCage: 5, singles: 1, mergeTo: 25 },
+};
+
+function makeCages(sol, cfg) {
+  const of = new Array(81).fill(-1);
+  let cages = [];
+  for (const s of shuffle([...Array(81).keys()])) {
+    if (of[s] >= 0) continue;
+    const target = cfg.min + rnd(cfg.max - cfg.min + 1);
+    const k = cages.length, cells = [s];
+    let used = 1 << sol[s]; of[s] = k;
+    while (cells.length < target) {
+      const opts = [];
+      for (const c of cells) for (const n of NB[c]) if (of[n] < 0 && !(used >> sol[n] & 1) && !opts.includes(n)) opts.push(n);
+      if (!opts.length) break;
+      const n = opts[rnd(opts.length)];
+      cells.push(n); of[n] = k; used |= 1 << sol[n];
+    }
+    cages.push(cells);
+  }
+  // 한 칸짜리 케이지는 가능하면 이웃 케이지에 합치기
+  for (let k = 0; k < cages.length; k++) {
+    if (cages[k].length !== 1) continue;
+    const s = cages[k][0];
+    for (const n of shuffle(NB[s].slice())) {
+      const t = of[n];
+      if (t === k || cages[t].length >= cfg.maxCage) continue;
+      if (cages[t].some(c => sol[c] === sol[s])) continue;
+      cages[t].push(s); of[s] = t; cages[k] = [];
+      break;
+    }
+  }
+  cages = cages.filter(c => c.length);
+  return cages;
+}
+
+function indexCages(cages) {
+  const of = new Array(81);
+  cages.forEach((cells, k) => cells.forEach(c => { of[c] = k; }));
+  return of;
+}
+
+// 합이 sum인 서로 다른 숫자 n개 조합(비트마스크) 목록
+const comboCache = {};
+function combos(sum, n) {
+  const key = sum + ':' + n;
+  if (comboCache[key]) return comboCache[key];
+  const out = [];
+  for (let m = 0; m < 1024; m += 2) {
+    if (POP[m] !== n) continue;
+    let s = 0; for (let d = 1; d <= 9; d++) if (m >> d & 1) s += d;
+    if (s === sum) out.push(m);
+  }
+  return (comboCache[key] = out);
+}
+
+// 케이지 제약을 포함한 백트래킹 솔버. limit개까지 해를 찾음.
+// 매 노드마다: 케이지별로 아직 가능한 조합의 합집합/교집합 → 칸 후보 → 행·열·박스·케이지의 숨은 싱글.
+function solve(cageCells, sums, of, limit, nodeLimit) {
+  const g = new Int8Array(81), rm = new Int16Array(9), cm = new Int16Array(9), bm = new Int16Array(9);
+  const K = cageCells.length, cUsed = new Int16Array(K), cAllow = new Int16Array(K), cReq = new Int16Array(K);
+  const CB = cageCells.map((cells, k) => combos(sums[k], cells.length));
+  const rI = [], cI = [], bI = [];
+  for (let i = 0; i < 81; i++) { rI.push(R(i)); cI.push(C(i)); bI.push(B(i)); }
+  const units = UNITS.concat(cageCells);
+  const cand = new Int16Array(81);
+  const sols = []; let nodes = 0, aborted = false;
+  function rec() {
+    if (++nodes > nodeLimit) { aborted = true; return; }
+    for (let k = 0; k < K; k++) {
+      const used = cUsed[k], list = CB[k];
+      let uni = 0, inter = 0x3FE;
+      for (let t = 0; t < list.length; t++) { const m = list[t]; if ((m & used) === used) { uni |= m; inter &= m; } }
+      if (!uni) return;
+      cAllow[k] = uni & ~used; cReq[k] = inter & ~used;
+    }
+    let best = -1, bmask = 0, bc = 10;
+    for (let i = 0; i < 81; i++) {
+      if (g[i]) continue;
+      const m = ~(rm[rI[i]] | cm[cI[i]] | bm[bI[i]]) & cAllow[of[i]];
+      if (!m) return;
+      cand[i] = m;
+      const pc = POP[m];
+      if (pc < bc) { bc = pc; best = i; bmask = m; }
+    }
+    if (best < 0) { sols.push(Array.from(g)); return; }
+    if (bc > 1) {
+      for (let u = 0; u < units.length && bc > 1; u++) {
+        const cells = units[u]; let once = 0, twice = 0, placed = 0;
+        for (let t = 0; t < cells.length; t++) {
+          const i = cells[t];
+          if (g[i]) { placed |= 1 << g[i]; continue; }
+          twice |= once & cand[i]; once |= cand[i];
+        }
+        const need = u < 27 ? 0x3FE & ~placed : cReq[u - 27];
+        if ((once & need) !== need) return;
+        const hid = once & ~twice & need;
+        if (hid) {
+          const d = 31 - Math.clz32(hid & -hid);
+          for (let t = 0; t < cells.length; t++) { const i = cells[t]; if (!g[i] && cand[i] >> d & 1) { best = i; bmask = 1 << d; bc = 1; break; } }
+        }
+      }
+    }
+    const i = best, k = of[i], r = rI[i], c = cI[i], b = bI[i];
+    for (let d = 1; d <= 9; d++) {
+      if (!(bmask >> d & 1)) continue;
+      const bit = 1 << d;
+      g[i] = d; rm[r] |= bit; cm[c] |= bit; bm[b] |= bit; cUsed[k] |= bit;
+      rec();
+      g[i] = 0; rm[r] &= ~bit; cm[c] &= ~bit; bm[b] &= ~bit; cUsed[k] &= ~bit;
+      if (sols.length >= limit || aborted) return;
+    }
+  }
+  rec();
+  return { sols, aborted, nodes };
+}
+
+function connectedParts(cells) {
+  const set = new Set(cells), seen = new Set(), parts = [];
+  for (const s of cells) {
+    if (seen.has(s)) continue;
+    const part = [s]; seen.add(s);
+    for (let q = 0; q < part.length; q++) for (const n of NB[part[q]]) if (set.has(n) && !seen.has(n)) { seen.add(n); part.push(n); }
+    parts.push(part);
+  }
+  return parts;
+}
+
+// 두 해가 다른 칸 하나를 이웃 케이지로 옮김 (원래 케이지가 2칸 이상 남고 연결이 유지될 때만)
+function reshape(cages, of, sol, diffCells, cfg) {
+  for (const c0 of shuffle(diffCells.slice())) {
+    const k = of[c0], src = cages[k];
+    if (src.length < 3) continue;
+    const rest = src.filter(c => c !== c0);
+    if (connectedParts(rest).length !== 1) continue;
+    for (const n of shuffle(NB[c0].slice())) {
+      const t = of[n];
+      if (t === k || cages[t].length >= cfg.maxCage || cages[t].some(c => sol[c] === sol[c0])) continue;
+      cages[k] = rest; cages[t].push(c0);
+      return true;
+    }
+  }
+  return false;
+}
+
+// 유일해를 유지하는 한 이웃 케이지끼리 합쳐서 케이지 수를 줄임 (어려움)
+function mergeCages(cages, sol, cfg) {
+  const t0 = performance.now();
+  let failsInRow = 0;
+  while (cages.length > cfg.mergeTo && failsInRow < 40 && performance.now() - t0 < 1500) {
+    const of = indexCages(cages);
+    const pairs = [];
+    cages.forEach((cells, k) => {
+      let used = 0; cells.forEach(c => { used |= 1 << sol[c]; });
+      for (const c of cells) for (const n of NB[c]) {
+        const t = of[n];
+        if (t <= k || cells.length + cages[t].length > cfg.maxCage) continue;
+        if (cages[t].some(x => used >> sol[x] & 1)) continue;
+        if (!pairs.some(p => p[0] === k && p[1] === t)) pairs.push([k, t, cells.length + cages[t].length]);
+      }
+    });
+    if (!pairs.length) break;
+    // 작은 케이지끼리 먼저 합치도록 가중
+    pairs.sort((a, b) => a[2] - b[2] + (Math.random() - 0.5) * 3);
+    const [k, t] = pairs[0];
+    const next = cages.filter((_, i) => i !== k && i !== t).concat([cages[k].concat(cages[t])]);
+    const res = solve(next, next.map(cs => cs.reduce((a, c) => a + sol[c], 0)), indexCages(next), 2, 60000);
+    if (!res.aborted && res.sols.length === 1) { cages = next; failsInRow = 0; } else failsInRow++;
+  }
+  return cages;
+}
+
+// 1칸 케이지가 최소 개수보다 적으면 큰 케이지에서 한 칸을 떼어냄.
+// 케이지를 쪼개면 조건이 늘기만 하므로 유일해는 그대로 유지됨.
+function ensureSingles(cages, need) {
+  let have = cages.filter(c => c.length === 1).length;
+  while (have < need) {
+    const opts = [];
+    cages.forEach((cells, k) => {
+      if (cells.length < 3) return;   // 남는 쪽이 1칸이 되지 않도록
+      for (const c of cells) {
+        const rest = cells.filter(x => x !== c);
+        if (connectedParts(rest).length === 1) opts.push([k, c, rest]);
+      }
+    });
+    if (!opts.length) break;
+    const [k, c, rest] = opts[rnd(opts.length)];
+    cages.splice(k, 1, rest, [c]);
+    have++;
+  }
+  return cages;
+}
+
+// 해가 여러 개면 두 해가 다른 칸이 든 케이지를 쪼개서 유일해가 될 때까지 반복
+function generate(diff) {
+  const cfg = DIFF[diff];
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const sol = fullGrid();
+    let cages = makeCages(sol, cfg);
+    for (let iter = 0; iter < 30; iter++) {
+      const of = indexCages(cages);
+      const sums = cages.map(cs => cs.reduce((a, c) => a + sol[c], 0));
+      const res = solve(cages, sums, of, 2, 150000);
+      if (res.aborted) break;
+      if (res.sols.length === 1) {
+        if (cfg.mergeTo) cages = mergeCages(cages, sol, cfg);
+        cages = ensureSingles(cages, cfg.singles);
+        const fs = cages.map(cs => cs.reduce((a, c) => a + sol[c], 0));
+        return { sol, cages: cages.map((cells, k) => ({ cells: cells.slice().sort((a, b) => a - b), sum: fs[k] })) };
+      }
+      const [a, b] = res.sols;
+      const diffCells = [];
+      for (let i = 0; i < 81; i++) if (a[i] !== b[i]) diffCells.push(i);
+      if (reshape(cages, of, sol, diffCells, cfg)) continue;
+      const c0 = diffCells[rnd(diffCells.length)], k = of[c0], cells = cages[k];
+      // c0에서 BFS로 절반을 떼어내고, 나머지는 연결 성분별로 나눔
+      const set = new Set(cells), half = [c0], seen = new Set([c0]);
+      const want = Math.max(1, Math.floor(cells.length / 2));
+      for (let q = 0; q < half.length && half.length < want; q++)
+        for (const n of shuffle(NB[half[q]].slice())) if (set.has(n) && !seen.has(n) && half.length < want) { seen.add(n); half.push(n); }
+      const rest = cells.filter(c => !seen.has(c));
+      cages.splice(k, 1, half, ...connectedParts(rest));
+    }
+  }
+  return null;
+}
+
+/* ---------- 설정 ---------- */
+const TOGGLES = [
+  ['noMistakes', '실수 표시 안 함', '끄면 정답과 다른 숫자를 빨간색으로 표시', true],
+  ['dupes', '중복 숫자 강조', '행·열·블록에 같은 숫자가 있으면 칸을 붉게, 케이지 합이 넘치면 합을 빨갛게', true],
+  ['peers', '선택한 칸의 행·열 강조', '', true],
+  ['sameNum', '같은 숫자 강조', '선택한 칸과 같은 숫자와 메모를 강조', true],
+  ['hideDone', '9개를 모두 채운 숫자 숨기기', '숫자 버튼에서 숨김', true],
+  ['autoNotes', '메모 자동 지우기', '숫자를 넣으면 같은 행·열·블록의 메모에서 그 숫자를 지움', true],
+  ['combo', '케이지 조합 도우미', '선택한 케이지에 들어갈 수 있는 숫자 조합을 표시', true],
+];
+const SETKEY = 'killer-sudoku-settings';
+const OPT = {};
+TOGGLES.forEach(([k, , , d]) => { OPT[k] = d; });
+try { Object.assign(OPT, JSON.parse(localStorage.getItem(SETKEY) || '{}')); } catch (e) { /* 기본값 */ }
+function saveOpt() { try { localStorage.setItem(SETKEY, JSON.stringify(OPT)); } catch (e) { /* 무시 */ } }
+
+/* ---------- 상태 ---------- */
+const STORE = 'killer-sudoku-v1';
+const DIFF_NAME = { easy: '쉬움', medium: '보통', hard: '어려움' };
+let S = null;          // { diff, sol, cages, vals, notes, hinted, elapsed, done }
+let of = [];
+let sel = 40, notesMode = false, undo = [], lastTick = 0, lastDiff = 'medium';
+
+function persist() { try { localStorage.setItem(STORE, JSON.stringify({ S, sel })); } catch (e) { /* 무시 */ } }
+function restore() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (!d || !d.S || !d.S.sol || d.S.vals.length !== 81) return false;
+    S = d.S; sel = d.sel ?? 40;
+    return true;
+  } catch (e) { return false; }
+}
+
+function newGame(diff) {
+  lastDiff = diff;
+  $('#busy').hidden = false;
+  setTimeout(() => {
+    let p = null;
+    for (let t = 0; !p && t < 5; t++) p = generate(diff);
+    $('#busy').hidden = true;
+    if (!p) { $('#failed').hidden = false; return; }
+    S = { diff, sol: p.sol, cages: p.cages, vals: new Array(81).fill(0), notes: new Array(81).fill(0), hinted: [], elapsed: 0, done: false };
+    sel = 40; undo = []; notesMode = false;
+    setup(); persist();
+  }, 30);
+}
+
+/* ---------- 보드 ---------- */
+const board = $('#board'), cellEls = [];
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+// 케이지 테두리: 칸 안쪽으로 들여 그린 점선. 오목한 모서리에서도 선이 만나도록 끝점을 늘이거나 줄임.
+function cagePath() {
+  const D = 9, same = (r, c, k) => r >= 0 && r < 9 && c >= 0 && c < 9 && of[r * 9 + c] === k;
+  const H = [], V = [];
+  for (let i = 0; i < 81; i++) {
+    const r = R(i), c = C(i), k = of[i], x0 = c * 100, y0 = r * 100;
+    if (!same(r - 1, c, k)) H.push([y0 + D,
+      !same(r, c - 1, k) ? x0 + D : same(r - 1, c - 1, k) ? x0 - D : x0,
+      !same(r, c + 1, k) ? x0 + 100 - D : same(r - 1, c + 1, k) ? x0 + 100 + D : x0 + 100]);
+    if (!same(r + 1, c, k)) H.push([y0 + 100 - D,
+      !same(r, c - 1, k) ? x0 + D : same(r + 1, c - 1, k) ? x0 - D : x0,
+      !same(r, c + 1, k) ? x0 + 100 - D : same(r + 1, c + 1, k) ? x0 + 100 + D : x0 + 100]);
+    if (!same(r, c - 1, k)) V.push([x0 + D,
+      !same(r - 1, c, k) ? y0 + D : same(r - 1, c - 1, k) ? y0 - D : y0,
+      !same(r + 1, c, k) ? y0 + 100 - D : same(r + 1, c - 1, k) ? y0 + 100 + D : y0 + 100]);
+    if (!same(r, c + 1, k)) V.push([x0 + 100 - D,
+      !same(r - 1, c, k) ? y0 + D : same(r - 1, c + 1, k) ? y0 - D : y0,
+      !same(r + 1, c, k) ? y0 + 100 - D : same(r + 1, c + 1, k) ? y0 + 100 + D : y0 + 100]);
+  }
+  // 같은 직선 위에서 이어지는 조각을 합쳐 점선 무늬가 끊기지 않게 함
+  const merge = segs => {
+    segs.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const out = [];
+    for (const s of segs) {
+      const p = out[out.length - 1];
+      if (p && p[0] === s[0] && s[1] <= p[2]) p[2] = Math.max(p[2], s[2]); else out.push(s.slice());
+    }
+    return out;
+  };
+  return merge(H).map(([y, a, b]) => `M${a} ${y}H${b}`).join('') + merge(V).map(([x, a, b]) => `M${x} ${a}V${b}`).join('');
+}
+
+function setup() {
+  of = new Array(81);
+  S.cages.forEach((cg, k) => cg.cells.forEach(c => { of[c] = k; }));
+  board.innerHTML = ''; cellEls.length = 0;
+  for (let i = 0; i < 81; i++) {
+    const r = R(i), c = C(i), k = of[i];
+    const el = document.createElement('div');
+    el.className = 'cell' + (c === 8 ? ' c8' : '') + (r === 8 ? ' r8' : '') + (c % 3 === 2 && c < 8 ? ' bx' : '') + (r % 3 === 2 && r < 8 ? ' by' : '');
+    if (S.cages[k].cells[0] === i) {
+      const s = document.createElement('span'); s.className = 'sum'; s.textContent = S.cages[k].sum; el.appendChild(s);
+    }
+    const v = document.createElement('div'); v.className = 'val'; el.appendChild(v);
+    const n = document.createElement('div'); n.className = 'notes';
+    for (let d = 1; d <= 9; d++) n.appendChild(document.createElement('span'));
+    el.appendChild(n);
+    el.addEventListener('pointerdown', e => { e.preventDefault(); sel = i; render(); persist(); });
+    board.appendChild(el); cellEls.push(el);
+  }
+  const svg = document.createElementNS(SVGNS, 'svg');
+  svg.setAttribute('class', 'cages'); svg.setAttribute('viewBox', '0 0 900 900'); svg.setAttribute('preserveAspectRatio', 'none');
+  const path = document.createElementNS(SVGNS, 'path'); path.setAttribute('d', cagePath());
+  svg.appendChild(path); board.appendChild(svg);
+  $('#diffLabel').textContent = DIFF_NAME[S.diff];
+  render();
+}
+
+function analyze() {
+  const dup = new Set(), cageBad = new Set();
+  for (let i = 0; i < 81; i++) {
+    const v = S.vals[i]; if (!v) continue;
+    for (const j of PEERS[i]) if (S.vals[j] === v) { dup.add(i); break; }
+  }
+  S.cages.forEach((cg, k) => {
+    let sum = 0, filled = 0;
+    for (const c of cg.cells) {
+      const v = S.vals[c]; if (!v) continue;
+      sum += v; filled++;
+      if (cg.cells.some(o => o !== c && S.vals[o] === v)) dup.add(c);
+    }
+    if (sum > cg.sum || (filled === cg.cells.length && sum !== cg.sum) || (filled < cg.cells.length && sum >= cg.sum)) cageBad.add(k);
+  });
+  return { dup, cageBad };
+}
+
+function render() {
+  const { dup, cageBad } = analyze();
+  const sv = S.vals[sel];
+  for (let i = 0; i < 81; i++) {
+    const el = cellEls[i], v = S.vals[i];
+    const isSame = OPT.sameNum && i !== sel && !!sv && v === sv;
+    el.classList.toggle('sel', i === sel);
+    el.classList.toggle('same', isSame);
+    el.classList.toggle('peer', OPT.peers && i !== sel && !isSame && (R(i) === R(sel) || C(i) === C(sel)));
+    el.classList.toggle('dup', OPT.dupes && i !== sel && dup.has(i));
+    const sumEl = el.querySelector('.sum');
+    if (sumEl) sumEl.classList.toggle('bad', OPT.dupes && cageBad.has(of[i]));
+    const ve = el.querySelector('.val');
+    ve.textContent = v || '';
+    ve.classList.toggle('hint', S.hinted.includes(i));
+    ve.classList.toggle('wrong', !OPT.noMistakes && !!v && v !== S.sol[i]);
+    const ns = el.querySelector('.notes').children, m = v ? 0 : S.notes[i];
+    for (let d = 1; d <= 9; d++) {
+      ns[d - 1].textContent = m >> d & 1 ? d : '';
+      ns[d - 1].classList.toggle('hl', OPT.sameNum && !!sv && d === sv);
+    }
+  }
+  const counts = new Array(10).fill(0);
+  S.vals.forEach(v => counts[v]++);
+  padBtns.forEach((b, idx) => b.classList.toggle('gone', OPT.hideDone && counts[idx + 1] >= 9));
+  $('#notesBtn').classList.toggle('on', notesMode);
+  $('#notesPill').textContent = notesMode ? 'ON' : 'OFF';
+  document.body.classList.toggle('notesmode', notesMode);
+  $('#combo').hidden = !OPT.combo;
+  $('#app').classList.toggle('withcombo', OPT.combo);
+  if (OPT.combo) renderCombo();
+  renderTimer();
+}
+
+function renderCombo() {
+  const cg = S.cages[of[sel]];
+  let placed = 0; cg.cells.forEach(c => { if (S.vals[c]) placed |= 1 << S.vals[c]; });
+  const list = combos(cg.sum, cg.cells.length).map(m => {
+    let t = ''; for (let d = 1; d <= 9; d++) if (m >> d & 1) t += d;
+    return `<span class="${(placed & m) === placed ? '' : 'no'}">${t}</span>`;
+  }).join('');
+  $('#combo').innerHTML = `<div class="h">케이지 ${cg.sum} · ${cg.cells.length}칸 조합</div><div class="list">${list}</div>`;
+}
+
+function fmt(s) {
+  s = Math.floor(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+function renderTimer() { $('#timer').textContent = fmt(S.elapsed); }
+
+/* ---------- 입력 ---------- */
+function pushUndo(cells) { undo.push(cells.map(i => [i, S.vals[i], S.notes[i]])); if (undo.length > 1000) undo.shift(); }
+
+function input(d, asNote = notesMode) {
+  if (S.done) return;
+  const i = sel;
+  if (S.hinted.includes(i)) return;
+  if (asNote) {
+    if (S.vals[i]) return;
+    pushUndo([i]);
+    S.notes[i] ^= 1 << d;
+  } else if (S.vals[i] === d) {
+    pushUndo([i]); S.vals[i] = 0;
+  } else {
+    const touched = OPT.autoNotes ? PEERS[i].filter(j => S.notes[j] >> d & 1) : [];
+    pushUndo([i, ...touched]);
+    S.vals[i] = d;
+    touched.forEach(j => { S.notes[j] &= ~(1 << d); });
+  }
+  after();
+}
+function erase() {
+  if (S.done || S.hinted.includes(sel)) return;
+  if (!S.vals[sel] && !S.notes[sel]) return;
+  pushUndo([sel]); S.vals[sel] = 0; S.notes[sel] = 0; after();
+}
+function doUndo() {
+  if (S.done) return;
+  const u = undo.pop(); if (!u) return;
+  u.forEach(([i, v, n]) => { S.vals[i] = v; S.notes[i] = n; });
+  S.hinted = S.hinted.filter(i => S.vals[i] === S.sol[i]);
+  sel = u[0][0]; after();
+}
+function hint() {
+  if (S.done) return;
+  let i = sel;
+  if (S.vals[i] === S.sol[i]) {
+    const cand = []; for (let j = 0; j < 81; j++) if (S.vals[j] !== S.sol[j]) cand.push(j);
+    if (!cand.length) return;
+    i = cand[rnd(cand.length)]; sel = i;
+  }
+  const touched = OPT.autoNotes ? PEERS[i].filter(j => S.notes[j] >> S.sol[i] & 1) : [];
+  pushUndo([i, ...touched]);
+  S.vals[i] = S.sol[i]; S.notes[i] = 0; S.hinted.push(i);
+  touched.forEach(j => { S.notes[j] &= ~(1 << S.sol[i]); });
+  after();
+}
+function after() {
+  if (S.vals.every((v, i) => v === S.sol[i])) {
+    S.done = true;
+    const h = S.hinted.length;
+    $('#winText').textContent = `${DIFF_NAME[S.diff]} · ${fmt(S.elapsed)}` + (h ? ` · 힌트 ${h}회` : ' · 힌트 없이 완료');
+    setTimeout(() => { $('#win').hidden = false; }, 250);
+  }
+  render(); persist();
+}
+function move(dr, dc) { sel = ((R(sel) + dr + 9) % 9) * 9 + (C(sel) + dc + 9) % 9; render(); persist(); }
+function toggleNotes() { notesMode = !notesMode; render(); }
+
+const padBtns = [];
+for (let d = 1; d <= 9; d++) {
+  const b = document.createElement('button');
+  b.textContent = d; b.setAttribute('aria-label', `${d} 입력`);
+  b.addEventListener('click', e => input(d, notesMode || e.shiftKey));
+  $('#pad').appendChild(b); padBtns.push(b);
+}
+$('#undoBtn').addEventListener('click', doUndo);
+$('#eraseBtn').addEventListener('click', erase);
+$('#notesBtn').addEventListener('click', toggleNotes);
+$('#hintBtn').addEventListener('click', hint);
+
+// 클릭 후 버튼에 포커스가 남아 Space/Enter가 버튼을 다시 누르지 않도록
+document.addEventListener('pointerup', () => { if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur(); });
+
+/* 새 게임 */
+function openNew() {
+  const playing = S && !S.done && S.vals.some(v => v);
+  $('#newWarn').textContent = playing ? '진행 중인 퍼즐은 사라집니다. 난이도를 고르세요.' : '난이도를 고르세요.';
+  $('#newDlg').querySelectorAll('[data-d]').forEach(b => b.classList.toggle('primary', b.dataset.d === (S ? S.diff : 'medium')));
+  $('#newDlg').hidden = false;
+}
+$('#diffBtn').addEventListener('click', openNew);
+$('#newBtn').addEventListener('click', openNew);
+$('#newCancel').addEventListener('click', () => { $('#newDlg').hidden = true; });
+$('#newDlg').querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => { $('#newDlg').hidden = true; newGame(b.dataset.d); }));
+$('#winNew').addEventListener('click', () => { $('#win').hidden = true; openNew(); });
+$('#retry').addEventListener('click', () => { $('#failed').hidden = true; newGame(lastDiff); });
+
+/* 설정 */
+const tg = $('#toggles');
+TOGGLES.forEach(([k, label, sub]) => {
+  const row = document.createElement('label'); row.className = 'toggle';
+  row.innerHTML = `<span class="t"><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" id="opt-${k}">`;
+  const inp = row.querySelector('input');
+  inp.checked = OPT[k];
+  inp.addEventListener('change', () => { OPT[k] = inp.checked; saveOpt(); if (S) render(); });
+  tg.appendChild(row);
+});
+$('#setBtn').addEventListener('click', () => { $('#setDlg').hidden = false; });
+$('#setClose').addEventListener('click', () => { $('#setDlg').hidden = true; });
+document.querySelectorAll('.overlay').forEach(o => o.addEventListener('pointerdown', e => {
+  if (e.target === o && (o.id === 'setDlg' || o.id === 'newDlg')) o.hidden = true;
+}));
+
+/* 키보드 */
+// 1 2 3 / Q W E / A S D → 1–9, I J K L → 방향키
+const LETTER_DIGIT = { KeyQ: 4, KeyW: 5, KeyE: 6, KeyA: 7, KeyS: 8, KeyD: 9 };
+const ARROW = {
+  ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+  KeyI: [-1, 0], KeyK: [1, 0], KeyJ: [0, -1], KeyL: [0, 1],
+};
+document.addEventListener('keydown', e => {
+  if (!S) return;
+  const open = [...document.querySelectorAll('.overlay')].find(o => !o.hidden);
+  if (open) {
+    if (e.key === 'Escape' && (open.id === 'setDlg' || open.id === 'newDlg')) open.hidden = true;
+    else if (e.key === 'Enter' && open.id === 'win') $('#winNew').click();
+    else if (open.id === 'newDlg' && ['1', '2', '3'].includes(e.key)) open.querySelectorAll('[data-d]')[+e.key - 1].click();
+    else return;
+    e.preventDefault(); return;
+  }
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) { e.preventDefault(); doUndo(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // 물리 키 위치(e.code) 기준이라 한글 입력 상태에서도 동작
+  const m = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+  const digit = m ? +m[2] : LETTER_DIGIT[e.code] || (e.key >= '1' && e.key <= '9' ? +e.key : 0);
+  const arrow = ARROW[e.key] || ARROW[e.code];
+  const k = e.key.toLowerCase();
+  if (digit) input(digit, notesMode || e.shiftKey);
+  else if (arrow) move(arrow[0], arrow[1]);
+  else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') erase();
+  else if (k === 'n' || k === 'ㅜ') toggleNotes();
+  else if (k === 'z' || k === 'ㅋ') doUndo();
+  else if (k === 'h' || k === 'ㅗ') hint();
+  else if (e.key === ',') $('#setDlg').hidden = false;
+  else return;
+  e.preventDefault();
+});
+
+/* 타이머 */
+setInterval(() => {
+  const now = performance.now();
+  const paused = !S || S.done || document.hidden || !$('#busy').hidden;
+  if (!paused && lastTick) {
+    S.elapsed += (now - lastTick) / 1000;
+    renderTimer();
+    if (Math.floor(S.elapsed) % 5 === 0) persist();
+  }
+  lastTick = now;
+}, 500);
+document.addEventListener('visibilitychange', () => { lastTick = performance.now(); persist(); });
+
+/* 시작 */
+if (restore()) setup(); else newGame('medium');
+</script>
+</body>
+</html>
