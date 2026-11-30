@@ -241,7 +241,7 @@ button.stat { text-align: left; }
   </div>
 </div>
 
-<div class="overlay" id="busy" hidden><div class="dialog"><h2>퍼즐 생성 중…</h2><p>해가 하나뿐인 퍼즐을 만들고 있어요.</p></div></div>
+<div class="overlay" id="busy" hidden><div class="dialog"><h2>퍼즐 생성 중…</h2><p>해가 하나뿐이고 난이도에 맞는 퍼즐을 찾고 있어요. 어려움은 몇 초 걸릴 수 있어요.</p></div></div>
 
 <div class="overlay" id="newDlg" hidden>
   <div class="dialog">
@@ -567,6 +567,273 @@ function generate(diff) {
   return null;
 }
 
+/* ---------- 풀이 기법 기반 난이도 판정 ---------- */
+// 사람이 쓰는 기법만으로 풀어 보고, 꼭 필요했던 가장 높은 단계를 난이도로 삼음.
+//  1단계: 네이키드 싱글, 히든 싱글, 케이지 조합(후보와 맞는 조합만 남기기)
+//  2단계: 45 규칙(행·열·블록 하나), 잠긴 후보(포인팅·클레이밍), 케이지 필수 숫자, 네이키드 페어
+//  3단계: 45 규칙(행·열 2–3줄, 블록 2개 묶음), 네이키드 트리플, 히든 페어, X-윙
+//  4: 3단계까지로 풀리지 않음
+const PEER = new Uint8Array(81 * 81);
+for (let i = 0; i < 81; i++) for (const j of PEERS[i]) PEER[i * 81 + j] = 1;
+const ROWS = UNITS.filter((_, u) => u % 3 === 0), COLS = UNITS.filter((_, u) => u % 3 === 1), BOXES = UNITS.filter((_, u) => u % 3 === 2);
+// 45 규칙을 적용할 칸 묶음: [칸 목록, 합]
+const GROUPS1 = UNITS.map(u => [u, 45]);
+const GROUPS3 = (() => {
+  const out = [];
+  for (const lines of [ROWS, COLS]) for (const len of [2, 3]) for (let s = 0; s + len <= 9; s++) {
+    if (len === 3 && s % 3 === 0) continue;   // 블록 한 줄(3행 묶음)은 블록 3개 합과 같아 아래에서 다룸
+    out.push([lines.slice(s, s + len).flat(), 45 * len]);
+  }
+  for (let band = 0; band < 3; band++) for (const [a, b] of [[0, 1], [1, 2], [0, 2]]) {
+    out.push([BOXES[band * 3 + a].concat(BOXES[band * 3 + b]), 90]);   // 가로로 나란한 블록 2개
+    out.push([BOXES[band + a * 3].concat(BOXES[band + b * 3]), 90]);   // 세로로 나란한 블록 2개
+  }
+  for (let s = 0; s < 9; s += 3) { out.push([ROWS.slice(s, s + 3).flat(), 135]); out.push([COLS.slice(s, s + 3).flat(), 135]); }
+  return out;
+})();
+
+function gradePuzzle(cages, out) {
+  const K = cages.length, cof = new Int16Array(81);
+  cages.forEach((cg, k) => cg.cells.forEach(c => { cof[c] = k; }));
+  const cand = new Int16Array(81).fill(0x3FE), done = new Uint8Array(81);
+  let bad = false;
+
+  // 칸이 숫자 하나로 정해지면 같은 행·열·블록, 같은 케이지에서 그 숫자를 지움
+  function settle() {
+    let again = true;
+    while (again) {
+      again = false;
+      for (let i = 0; i < 81; i++) {
+        if (done[i] || POP[cand[i]] !== 1) continue;
+        done[i] = 1; again = true;
+        const m = cand[i];
+        for (const j of PEERS[i]) if (cand[j] & m) { cand[j] &= ~m; if (!cand[j]) bad = true; }
+        for (const j of cages[cof[i]].cells) if (j !== i && cand[j] & m) { cand[j] &= ~m; if (!cand[j]) bad = true; }
+      }
+    }
+  }
+  function restrict(i, mask) {
+    const n = cand[i] & mask;
+    if (n === cand[i]) return false;
+    cand[i] = n; if (!n) bad = true;
+    return true;
+  }
+  const differ = (a, b) => PEER[a * 81 + b] || cof[a] === cof[b];
+
+  // 칸 묶음에 합 sum이 되도록 후보를 배정해 보고, 가능한 배정에 나온 숫자만 남김.
+  // 같은 행·열·블록이나 같은 케이지인 칸끼리만 서로 달라야 함.
+  function enumerate(cells, sum) {
+    const n = cells.length, per = new Int16Array(n), vals = new Int8Array(n);
+    let inter = 0x3FE, found = 0;
+    (function rec(j, part, used) {
+      if (j === n) { if (part === sum) { found++; for (let t = 0; t < n; t++) per[t] |= 1 << vals[t]; inter &= used; } return; }
+      const left = n - j - 1, m = cand[cells[j]];
+      for (let d = 1; d <= 9; d++) {
+        if (!(m >> d & 1)) continue;
+        const rem = sum - part - d;
+        if (rem < left || rem > left * 9) continue;
+        let ok = true;
+        for (let e = 0; e < j; e++) if (vals[e] === d && differ(cells[e], cells[j])) { ok = false; break; }
+        if (!ok) continue;
+        vals[j] = d; rec(j + 1, part + d, used | 1 << d);
+      }
+    })(0, 0, 0);
+    return { per, inter, found };
+  }
+  function applyGroup(cells, sum) {
+    const r = enumerate(cells, sum);
+    if (!r.found) { bad = true; return false; }
+    let p = false;
+    cells.forEach((c, t) => { if (restrict(c, r.per[t])) p = true; });
+    return p;
+  }
+
+  // ----- 1단계 -----
+  function hiddenSingles() {
+    let p = false;
+    for (const u of UNITS) for (let d = 1; d <= 9; d++) {
+      const bit = 1 << d; let pos = -1, cnt = 0;
+      for (const i of u) if (cand[i] & bit) { cnt++; pos = i; }
+      if (cnt === 0) bad = true;
+      else if (cnt === 1 && cand[pos] !== bit) { cand[pos] = bit; p = true; }
+    }
+    return p;
+  }
+  function cageCombos() {
+    let p = false;
+    for (const cg of cages) if (applyGroup(cg.cells, cg.sum)) p = true;
+    return p;
+  }
+
+  // ----- 2단계 -----
+  function innieOutie(groups, maxSize) {
+    let p = false;
+    const inG = new Uint8Array(81);
+    for (const [cells, total] of groups) {
+      inG.fill(0); for (const c of cells) inG[c] = 1;
+      let known = 0, partialSum = 0; const I = [], O = [];
+      for (let k = 0; k < K; k++) {
+        const cg = cages[k]; let inside = 0;
+        for (const c of cg.cells) inside += inG[c];
+        if (!inside) continue;
+        if (inside === cg.cells.length) { known += cg.sum; continue; }
+        partialSum += cg.sum;
+        for (const c of cg.cells) (inG[c] ? I : O).push(c);
+      }
+      const sumI = total - known, sumO = partialSum - sumI;
+      if (I.length && I.length <= maxSize && applyGroup(I, sumI)) p = true;
+      if (O.length && O.length <= maxSize && applyGroup(O, sumO)) p = true;
+      if (p) return true;
+    }
+    return false;
+  }
+  function cageRequired() {
+    let p = false;
+    for (const cg of cages) {
+      const r = enumerate(cg.cells, cg.sum);
+      for (let d = 1; d <= 9; d++) {
+        if (!(r.inter >> d & 1)) continue;
+        const pos = cg.cells.filter(c => cand[c] >> d & 1);
+        if (pos.length < 2) continue;
+        for (const u of UNITS) {
+          if (!pos.every(c => u.includes(c))) continue;
+          for (const c of u) if (cof[c] !== cof[pos[0]] && restrict(c, ~(1 << d))) p = true;
+        }
+      }
+    }
+    return p;
+  }
+  function lockedCandidates() {
+    let p = false;
+    for (const box of BOXES) for (let d = 1; d <= 9; d++) {
+      const pos = box.filter(c => cand[c] >> d & 1);
+      if (pos.length < 2) continue;
+      for (const lines of [ROWS, COLS]) for (const line of lines) {
+        if (!pos.every(c => line.includes(c))) continue;
+        for (const c of line) if (!box.includes(c) && restrict(c, ~(1 << d))) p = true;
+      }
+    }
+    for (const lines of [ROWS, COLS]) for (const line of lines) for (let d = 1; d <= 9; d++) {
+      const pos = line.filter(c => cand[c] >> d & 1);
+      if (pos.length < 2) continue;
+      const box = BOXES[B(pos[0])];
+      if (!pos.every(c => B(c) === B(pos[0]))) continue;
+      for (const c of box) if (!line.includes(c) && restrict(c, ~(1 << d))) p = true;
+    }
+    return p;
+  }
+  function nakedSubsets(size) {
+    let p = false;
+    for (const u of UNITS) {
+      const open = u.filter(c => POP[cand[c]] > 1 && POP[cand[c]] <= size);
+      const pick = (start, chosen, mask) => {
+        if (chosen.length === size) {
+          if (POP[mask] !== size) return;
+          for (const c of u) if (!chosen.includes(c) && POP[cand[c]] > 1 && restrict(c, ~mask)) p = true;
+          return;
+        }
+        for (let t = start; t < open.length; t++) {
+          const m = mask | cand[open[t]];
+          if (POP[m] <= size) pick(t + 1, chosen.concat(open[t]), m);
+        }
+      };
+      pick(0, [], 0);
+    }
+    return p;
+  }
+
+  // ----- 3단계 -----
+  function hiddenPairs() {
+    let p = false;
+    for (const u of UNITS) {
+      const where = [];
+      for (let d = 1; d <= 9; d++) where[d] = u.filter(c => cand[c] >> d & 1);
+      for (let a = 1; a <= 9; a++) for (let b = a + 1; b <= 9; b++) {
+        if (where[a].length !== 2 || where[b].length !== 2) continue;
+        if (where[a][0] !== where[b][0] || where[a][1] !== where[b][1]) continue;
+        for (const c of where[a]) if (restrict(c, (1 << a) | (1 << b))) p = true;
+      }
+    }
+    return p;
+  }
+  function xWing() {
+    let p = false;
+    for (const [base, cover] of [[ROWS, C], [COLS, R]]) for (let d = 1; d <= 9; d++) {
+      const lines = base.map(l => l.filter(c => cand[c] >> d & 1)).map(pos => pos.length === 2 && POP[cand[pos[0]]] > 1 && POP[cand[pos[1]]] > 1 ? pos : null);
+      for (let a = 0; a < 9; a++) for (let b = a + 1; b < 9; b++) {
+        const A = lines[a], Bl = lines[b];
+        if (!A || !Bl || cover(A[0]) !== cover(Bl[0]) || cover(A[1]) !== cover(Bl[1])) continue;
+        for (const k of [cover(A[0]), cover(A[1])]) for (let i = 0; i < 81; i++) {
+          if (cover(i) !== k || A.includes(i) || Bl.includes(i)) continue;
+          if (restrict(i, ~(1 << d))) p = true;
+        }
+      }
+    }
+    return p;
+  }
+
+  const TECH = [
+    [1, hiddenSingles], [1, cageCombos],
+    [2, () => innieOutie(GROUPS1, 4)], [2, lockedCandidates], [2, cageRequired], [2, () => nakedSubsets(2)],
+    [3, () => innieOutie(GROUPS3, 5)], [3, () => nakedSubsets(3)], [3, hiddenPairs], [3, xWing],
+  ];
+  let level = 1;
+  settle();
+  for (let guard = 0; guard < 2000; guard++) {
+    if (bad) return 9;
+    if (cand.every(m => POP[m] === 1)) { if (out) out.grid = Array.from(cand, m => 31 - Math.clz32(m)); return level; }
+    let moved = false;
+    for (const [lv, fn] of TECH) {
+      if (fn()) { settle(); level = Math.max(level, lv); moved = true; break; }
+    }
+    if (!moved) return 4;
+  }
+  return 4;
+}
+
+const TARGET = { easy: 1, medium: 2, hard: 3 };
+
+// 케이지 하나에서 한 칸을 떼어내 정보를 늘림(유일해는 유지). 큰 케이지부터.
+function splitOne(p) {
+  const opts = [];
+  p.cages.forEach((cg, k) => {
+    if (cg.cells.length < 2) return;
+    for (const c of cg.cells) {
+      const rest = cg.cells.filter(x => x !== c);
+      if (connectedParts(rest).length === 1) opts.push([cg.cells.length + Math.random(), k, c, rest]);
+    }
+  });
+  if (!opts.length) return false;
+  opts.sort((a, b) => b[0] - a[0]);
+  const [, k, c, rest] = opts[0];
+  const sumOf = cells => cells.reduce((a, x) => a + p.sol[x], 0);
+  p.cages.splice(k, 1, { cells: rest, sum: sumOf(rest) }, { cells: [c], sum: p.sol[c] });
+  return true;
+}
+
+// 목표 단계와 정확히 맞는 퍼즐이 나올 때까지 생성.
+// 목표보다 어려우면 케이지를 쪼개 쉽게 만들고, 목표보다 쉬우면 버리고 다시 만듦.
+// 시간이 넘으면 가장 가까운 퍼즐을 씀.
+function generateGraded(diff, budgetMs = 8000) {
+  const t0 = performance.now(), want = TARGET[diff];
+  let best = null, bestGap = 99, tries = 0;
+  while (performance.now() - t0 < budgetMs) {
+    const p = generate(diff); tries++;
+    if (!p) continue;
+    let g = gradePuzzle(p.cages);
+    for (let s = 0; s < 15 && g > want && g !== 9; s++) {
+      if (!splitOne(p)) break;
+      g = gradePuzzle(p.cages);
+    }
+    if (g === 9) continue;
+    if (g === want) { p.level = g; p.tries = tries; return p; }
+    const gap = Math.abs(g - want) + (g > want ? 0.5 : 0);   // 같은 차이면 쉬운 쪽을 고름
+    if (gap < bestGap) { bestGap = gap; best = p; best.level = g; }
+  }
+  if (best) best.tries = tries;
+  return best;
+}
+
 /* ---------- 설정 ---------- */
 const TOGGLES = [
   ['noMistakes', '실수 표시 안 함', '끄면 정답과 다른 숫자를 빨간색으로 표시', true],
@@ -604,8 +871,7 @@ function newGame(diff) {
   lastDiff = diff;
   $('#busy').hidden = false;
   setTimeout(() => {
-    let p = null;
-    for (let t = 0; !p && t < 5; t++) p = generate(diff);
+    const p = generateGraded(diff);
     $('#busy').hidden = true;
     if (!p) { $('#failed').hidden = false; return; }
     S = { diff, sol: p.sol, cages: p.cages, vals: new Array(81).fill(0), notes: new Array(81).fill(0), hinted: [], elapsed: 0, done: false };
