@@ -220,7 +220,7 @@ button.stat { text-align: left; }
     <div class="stat right"><span class="k">시간</span><span class="v" id="timer">0:00</span></div>
   </div>
   <div class="tools">
-    <button class="tool" id="undoBtn" title="실행 취소 (Z)">
+    <button class="tool" id="undoBtn" title="실행 취소 (U)">
       <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 9.5A10 10 0 1 1 6 16"/><path d="M8 4v6h6"/></svg></span>실행 취소
     </button>
     <button class="tool" id="eraseBtn" title="지우기 (Backspace)">
@@ -260,12 +260,12 @@ button.stat { text-align: left; }
     <div class="toggles" id="toggles"></div>
     <div class="sechead">키보드 · 트랙패드</div>
     <div class="keys">
-      <kbd>123 · QWE · ASD</kbd><span>1–9 입력 (숫자 키도 됨, 같은 숫자를 다시 누르면 지움)</span>
+      <kbd>QWE · ASD · ZXC</kbd><span>1–9 입력 (숫자 키도 됨, 같은 숫자를 다시 누르면 지움)</span>
       <kbd>Shift + 위 키</kbd><span>메모로 입력</span>
       <kbd>N</kbd><span>메모 모드 켜기/끄기</span>
       <kbd>I J K L · 방향키</kbd><span>칸 이동 (트랙패드로 클릭해도 선택)</span>
       <kbd>Backspace</kbd><span>지우기</span>
-      <kbd>Z · ⌘Z</kbd><span>실행 취소</span>
+      <kbd>U · ⌘Z</kbd><span>실행 취소</span>
       <kbd>H</kbd><span>힌트</span>
       <kbd>,</kbd><span>설정 열기 · <kbd>Esc</kbd> 닫기</span>
     </div>
@@ -848,8 +848,8 @@ document.querySelectorAll('.overlay').forEach(o => o.addEventListener('pointerdo
 }));
 
 /* 키보드 */
-// 1 2 3 / Q W E / A S D → 1–9, I J K L → 방향키
-const LETTER_DIGIT = { KeyQ: 4, KeyW: 5, KeyE: 6, KeyA: 7, KeyS: 8, KeyD: 9 };
+// Q W E / A S D / Z X C → 1–9, I J K L → 방향키
+const LETTER_DIGIT = { KeyQ: 1, KeyW: 2, KeyE: 3, KeyA: 4, KeyS: 5, KeyD: 6, KeyZ: 7, KeyX: 8, KeyC: 9 };
 const ARROW = {
   ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
   KeyI: [-1, 0], KeyK: [1, 0], KeyJ: [0, -1], KeyL: [0, 1],
@@ -875,7 +875,7 @@ document.addEventListener('keydown', e => {
   else if (arrow) move(arrow[0], arrow[1]);
   else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') erase();
   else if (k === 'n' || k === 'ㅜ') toggleNotes();
-  else if (k === 'z' || k === 'ㅋ') doUndo();
+  else if (e.code === 'KeyU') doUndo();
   else if (k === 'h' || k === 'ㅗ') hint();
   else if (e.key === ',') $('#setDlg').hidden = false;
   else return;
