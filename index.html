@@ -731,10 +731,11 @@ function render() {
 function renderCombo() {
   const cg = S.cages[of[sel]];
   let placed = 0; cg.cells.forEach(c => { if (S.vals[c]) placed |= 1 << S.vals[c]; });
-  const list = combos(cg.sum, cg.cells.length).map(m => {
-    let t = ''; for (let d = 1; d <= 9; d++) if (m >> d & 1) t += d;
-    return `<span class="${(placed & m) === placed ? '' : 'no'}">${t}</span>`;
-  }).join('');
+  // 가능한 조합을 앞(왼쪽)에, 이미 넣은 숫자와 맞지 않아 지워진 조합을 뒤(오른쪽)에
+  const all = combos(cg.sum, cg.cells.length);
+  const ok = all.filter(m => (placed & m) === placed), no = all.filter(m => (placed & m) !== placed);
+  const txt = m => { let t = ''; for (let d = 1; d <= 9; d++) if (m >> d & 1) t += d; return t; };
+  const list = ok.map(m => `<span>${txt(m)}</span>`).join('') + no.map(m => `<span class="no">${txt(m)}</span>`).join('');
   $('#combo').innerHTML = `<div class="h">케이지 ${cg.sum} · ${cg.cells.length}칸 조합</div><div class="list">${list}</div>`;
 }
 
