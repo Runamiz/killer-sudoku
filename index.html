@@ -79,8 +79,10 @@ button:focus-visible, .cell:focus-visible { outline: 2px solid var(--accent); ou
 }
 .side { display: contents; }
 .app.withcombo { --size: min(calc(100vw - 32px), calc(100dvh - 370px)); }
+/* 계산기는 세로 화면에서 숫자 줄과 조합 도우미 자리를 덮음. 조합 도우미를 꺼 둔 경우에도 들어갈 높이를 확보 */
+.app.withcalc:not(.withcombo) { --size: min(calc(100vw - 32px), calc(100dvh - 350px)); }
 @media (orientation: landscape) {
-  .app, .app.withcombo {
+  .app, .app.withcombo, .app.withcalc:not(.withcombo) {
     --side: clamp(260px, 30vw, 380px);
     --size: min(calc(100dvh - 32px), calc(100vw - 32px - var(--side) - 40px));
     grid-template-columns: var(--size) var(--side);
@@ -145,6 +147,7 @@ button.stat { text-align: left; }
 
 /* 도구 */
 .tools { grid-area: tools; display: grid; grid-template-columns: repeat(4, 1fr); }
+.tools.three { grid-template-columns: repeat(3, 1fr); }
 .tool { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 0; color: var(--ink-dim); font-size: 15px; border-radius: 12px; }
 @media (hover: hover) { .tool:hover, .iconbtn:hover, .pad button:hover { background: var(--peer); } }
 .tool .ic { position: relative; width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; }
@@ -168,6 +171,42 @@ button.stat { text-align: left; }
   .pad { grid-template-columns: repeat(3, 1fr); gap: 4px; }
   .pad button { font-size: clamp(36px, calc(var(--side) / 3 * 0.48), 64px); padding: 10px 0; }
   .tool { font-size: 13px; }
+}
+
+/* 계산기: 가로 화면은 3×3 숫자 패드 자리, 세로 화면은 숫자 줄과 조합 도우미 자리 */
+.calc {
+  grid-area: pad; display: grid; gap: 8px; min-width: 0;
+  grid-template-columns: minmax(0, 1fr); grid-template-areas: "disp" "hist" "keys";
+  border: 2px solid var(--accent); border-radius: 14px; padding: 10px; background: var(--panel);
+}
+.cdisp { grid-area: disp; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; }
+.cexpr {
+  display: flex; justify-content: flex-end; overflow: hidden; white-space: nowrap;
+  font-size: 18px; color: var(--ink); min-height: 24px; font-variant-numeric: tabular-nums;
+}
+.cexpr .ph { color: var(--ink-dim); font-size: 13px; align-self: center; }
+.cexpr .cg { color: var(--digit); font-weight: 600; }
+.cres { text-align: right; font-size: 26px; font-weight: 600; color: var(--ink-dim); min-height: 32px; font-variant-numeric: tabular-nums; }
+.cres.done { color: var(--ink); }
+.chist { grid-area: hist; display: flex; gap: 6px; min-width: 0; overflow: hidden; min-height: 28px; align-items: center; }
+.chist button { flex: none; font-size: 12px; padding: 5px 8px; border-radius: 7px; background: var(--peer); color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chist .ph { font-size: 12px; color: var(--ink-dim); }
+.ckeys {
+  grid-area: keys; display: grid; gap: 6px; min-width: 0;
+  grid-template-columns: repeat(5, 1fr); grid-auto-rows: 44px;
+  grid-template-areas: "k1 k2 k3 kb kc" "k4 k5 k6 km k45" "k7 k8 k9 kp k90" "k0 k0 k0 ke k135";
+}
+.ckeys button { border-radius: 10px; background: var(--peer); font-size: 20px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ckeys button.op { color: var(--accent); font-size: 24px; font-weight: 600; }
+.ckeys button.quick { font-size: 15px; color: var(--digit); font-weight: 600; }
+.ckeys button.eq { background: var(--accent); color: var(--accent-ink); font-size: 24px; }
+.ckeys button.fn { font-size: 16px; color: var(--ink-dim); }
+@media (hover: hover) { .ckeys button:hover, .chist button:hover { filter: brightness(0.95); } }
+@media (orientation: portrait) {
+  .calc { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.7fr); grid-template-areas: "disp keys" "hist keys"; align-items: start; }
+  .ckeys { grid-template-columns: repeat(9, 1fr); grid-auto-rows: 50px; grid-template-areas: "k1 k2 k3 k4 k5 kp k45 k90 kb" "k6 k7 k8 k9 k0 km k135 ke kc"; }
+  .app.calcopen .combo { display: none; }
+  .chist { flex-wrap: wrap; align-content: flex-start; }
 }
 
 /* 조합 도우미 */
@@ -218,6 +257,9 @@ button.stat { text-align: left; }
       <button class="iconbtn" id="setBtn" title="설정" aria-label="설정">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
       </button>
+      <button class="iconbtn" id="hintBtn" title="힌트 (H)" aria-label="힌트">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17c0-1.8-3.2-3.3-3.2-7a6.2 6.2 0 0 1 12.4 0c0 3.7-3.2 5.2-3.2 7"/><path d="M9.5 20h5M10.5 22.6h3"/></svg>
+      </button>
     </div>
     <div class="stat right"><span class="k">시간</span><span class="v" id="timer">0:00</span></div>
   </div>
@@ -231,12 +273,17 @@ button.stat { text-align: left; }
     <button class="tool" id="notesBtn" title="메모 (N, Shift+숫자)">
       <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5l6 6L12 26H6v-6z"/><path d="M17.5 8.5l6 6"/><path d="M15 27h12"/></svg><span class="pill" id="notesPill">OFF</span></span>메모
     </button>
-    <button class="tool" id="hintBtn" title="힌트 (H)">
-      <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22.5c0-2.5-4-4.5-4-9.5a8 8 0 0 1 16 0c0 5-4 7-4 9.5"/><path d="M12.5 26h7M14 29.5h4"/></svg></span>힌트
+    <button class="tool" id="calcBtn" title="계산기 (Tab)">
+      <span class="ic"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="4" width="18" height="24" rx="3"/><path d="M11 9.5h10"/><path d="M11.5 15.5h.01M16 15.5h.01M20.5 15.5h.01M11.5 19.8h.01M16 19.8h.01M20.5 19.8h.01M11.5 24h.01M16 24h.01M20.5 24h.01" stroke-width="2.6"/></svg></span>계산기
     </button>
   </div>
 
   <div class="pad" id="pad"></div>
+  <div class="calc" id="calc" hidden aria-label="계산기">
+    <div class="cdisp"><div class="cexpr" id="cExpr"></div><div class="cres" id="cRes"></div></div>
+    <div class="chist" id="cHist"></div>
+    <div class="ckeys" id="cKeys"></div>
+  </div>
   <div class="combo" id="combo"></div>
   </div>
 </div>
@@ -270,6 +317,14 @@ button.stat { text-align: left; }
       <kbd>U · ⌘Z</kbd><span>실행 취소</span>
       <kbd>H</kbd><span>힌트</span>
       <kbd>,</kbd><span>설정 열기 · <kbd>Esc</kbd> 닫기</span>
+    </div>
+    <div class="sechead">계산기 (열려 있을 때)</div>
+    <div class="keys">
+      <kbd>Tab</kbd><span>계산기 열기·닫기 (<kbd>Esc</kbd>로도 닫힘)</span>
+      <kbd>QWE · ASD · ZXC</kbd><span>1–9 (숫자 키도 됨) · <kbd>0</kbd> <kbd>V</kbd>는 0</span>
+      <kbd>= · +</kbd><span>더하기 · <kbd>-</kbd> 빼기 · <kbd>Enter</kbd> 결과</span>
+      <kbd>Space</kbd><span>선택한 칸의 케이지 합 넣기 (<kbd>IJKL</kbd>·방향키로 칸 이동)</span>
+      <kbd>Backspace</kbd><span>한 글자 지우기 · <kbd>Shift+Backspace</kbd> 식 전체 지우기</span>
     </div>
     <div class="actions"><button class="btn primary" id="setClose">닫기</button></div>
   </div>
@@ -843,6 +898,7 @@ const TOGGLES = [
   ['hideDone', '9개를 모두 채운 숫자 숨기기', '숫자 버튼에서 숨김', true],
   ['autoNotes', '메모 자동 지우기', '숫자를 넣으면 같은 행·열·블록의 메모에서 그 숫자를 지움', true],
   ['combo', '케이지 조합 도우미', '선택한 케이지에 들어갈 수 있는 숫자 조합을 표시', true],
+  ['calc', '계산기', '도구 줄의 계산기 버튼과 Tab 키. 끄면 버튼이 사라짐', true],
 ];
 const SETKEY = 'killer-sudoku-settings';
 const OPT = {};
@@ -931,7 +987,11 @@ function setup() {
     const n = document.createElement('div'); n.className = 'notes';
     for (let d = 1; d <= 9; d++) n.appendChild(document.createElement('span'));
     el.appendChild(n);
-    el.addEventListener('pointerdown', e => { e.preventDefault(); sel = i; render(); persist(); });
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); sel = i;
+      if (calcOpen) calcValue(S.cages[of[i]].sum, 'cage');   // 계산기가 열려 있으면 케이지 합을 식에 넣음
+      render(); persist();
+    });
     board.appendChild(el); cellEls.push(el);
   }
   const svg = document.createElementNS(SVGNS, 'svg');
@@ -988,6 +1048,15 @@ function render() {
   $('#notesBtn').classList.toggle('on', notesMode);
   $('#notesPill').textContent = notesMode ? 'ON' : 'OFF';
   document.body.classList.toggle('notesmode', notesMode);
+  if (!OPT.calc) calcOpen = false;
+  $('#calcBtn').hidden = !OPT.calc;
+  $('.tools').classList.toggle('three', !OPT.calc);
+  $('#calcBtn').classList.toggle('on', calcOpen);
+  $('#pad').hidden = calcOpen;
+  $('#calc').hidden = !calcOpen;
+  $('#app').classList.toggle('calcopen', calcOpen);
+  $('#app').classList.toggle('withcalc', OPT.calc);
+  if (calcOpen) renderCalc();
   $('#combo').hidden = !OPT.combo;
   $('#app').classList.toggle('withcombo', OPT.combo);
   if (OPT.combo) renderCombo();
@@ -1004,6 +1073,98 @@ function renderCombo() {
   const list = ok.map(m => `<span>${txt(m)}</span>`).join('') + no.map(m => `<span class="no">${txt(m)}</span>`).join('');
   $('#combo').innerHTML = `<div class="h">케이지 ${cg.sum} · ${cg.cells.length}칸 조합</div><div class="list">${list}</div>`;
 }
+
+/* ---------- 계산기 ---------- */
+// 식은 토큰 목록: 숫자 { n, typed?, kind? } 와 연산자 { o: '+' | '-' }. 진행 상황과 함께 저장되고 새 게임이면 비워짐.
+let calcOpen = false;
+const isNum = t => !!t && t.n !== undefined;
+function calcState() { if (!S.calc) S.calc = { toks: [], hist: [], done: false }; return S.calc; }
+function calcEval(toks) {
+  let r = 0, sign = 1, any = false;
+  for (const t of toks) {
+    if (isNum(t)) { r += sign * t.n; sign = 1; any = true; } else sign = t.o === '-' ? -1 : 1;
+  }
+  return any ? r : null;
+}
+const fmtNum = n => (n < 0 ? '−' : '') + Math.abs(n);
+function fmtExpr(toks, html) {
+  return toks.map((t, i) => {
+    if (!isNum(t)) return t.o === '-' ? ' − ' : (i ? ' + ' : '+ ');
+    return html && t.kind === 'cage' ? `<span class="cg">${fmtNum(t.n)}</span>` : fmtNum(t.n);
+  }).join('').trim();
+}
+function calcFresh(c) { if (c.done) { c.toks = []; c.done = false; } }   // = 뒤에 숫자를 넣으면 새 식
+function calcDigit(d) {
+  const c = calcState(); calcFresh(c);
+  const last = c.toks[c.toks.length - 1];
+  if (isNum(last) && last.typed) { if (last.n < 100) last.n = last.n * 10 + d; }
+  else { if (isNum(last)) c.toks.push({ o: '+' }); c.toks.push({ n: d, typed: true }); }
+  calcChanged();
+}
+function calcValue(v, kind) {
+  const c = calcState(); calcFresh(c);
+  if (isNum(c.toks[c.toks.length - 1])) c.toks.push({ o: '+' });   // 값 뒤에 값이 오면 + 자동
+  c.toks.push({ n: v, kind });
+  calcChanged();
+}
+function calcOp(o) {
+  const c = calcState();
+  if (c.done) { const r = calcEval(c.toks); c.toks = r === null ? [] : [{ n: r }]; c.done = false; }   // = 뒤에 연산자면 결과에서 이어서
+  const last = c.toks[c.toks.length - 1];
+  if (!last && o === '+') return;
+  if (last && !isNum(last)) last.o = o; else c.toks.push({ o });
+  calcChanged();
+}
+function calcBack() {
+  const c = calcState(); c.done = false;
+  const last = c.toks[c.toks.length - 1]; if (!last) return;
+  if (last.typed && last.n >= 10) last.n = Math.floor(last.n / 10); else c.toks.pop();
+  calcChanged();
+}
+function calcClear() { const c = calcState(); c.toks = []; c.done = false; calcChanged(); }
+function calcEquals() {
+  const c = calcState(); if (c.done) return;
+  while (c.toks.length && !isNum(c.toks[c.toks.length - 1])) c.toks.pop();
+  const r = calcEval(c.toks); if (r === null) { calcChanged(); return; }
+  if (c.toks.length > 1) { c.hist.unshift({ expr: fmtExpr(c.toks, false), r }); c.hist.length = Math.min(c.hist.length, 3); }
+  c.done = true;
+  calcChanged();
+}
+function calcChanged() { renderCalc(); persist(); }
+function toggleCalc(force) { calcOpen = OPT.calc && (force ?? !calcOpen); render(); }
+function renderCalc() {
+  if (!calcOpen) return;
+  const c = calcState(), r = calcEval(c.toks);
+  $('#cExpr').innerHTML = c.toks.length ? `<span>${fmtExpr(c.toks, true)}</span>` : '<span class="ph">케이지를 누르거나 숫자를 입력</span>';
+  const res = $('#cRes');
+  res.textContent = r === null ? '' : '= ' + fmtNum(r);
+  res.classList.toggle('done', c.done);
+  const h = $('#cHist'); h.innerHTML = '';
+  if (!c.hist.length) h.innerHTML = '<span class="ph">최근 계산 없음</span>';
+  c.hist.forEach(e => {
+    const b = document.createElement('button');
+    b.textContent = `${e.expr} = ${fmtNum(e.r)}`; b.title = '결과를 식에 넣기';
+    b.addEventListener('click', () => calcValue(e.r, 'hist'));
+    h.appendChild(b);
+  });
+}
+// [표시, 배치 이름, 동작, 모양]
+const CALC_KEYS = [
+  ['1', 'k1', () => calcDigit(1)], ['2', 'k2', () => calcDigit(2)], ['3', 'k3', () => calcDigit(3)],
+  ['4', 'k4', () => calcDigit(4)], ['5', 'k5', () => calcDigit(5)], ['6', 'k6', () => calcDigit(6)],
+  ['7', 'k7', () => calcDigit(7)], ['8', 'k8', () => calcDigit(8)], ['9', 'k9', () => calcDigit(9)],
+  ['0', 'k0', () => calcDigit(0)],
+  ['+', 'kp', () => calcOp('+'), 'op'], ['−', 'km', () => calcOp('-'), 'op'], ['=', 'ke', calcEquals, 'eq'],
+  ['⌫', 'kb', calcBack, 'fn'], ['C', 'kc', calcClear, 'fn'],
+  ['45', 'k45', () => calcValue(45, 'quick'), 'quick'], ['90', 'k90', () => calcValue(90, 'quick'), 'quick'], ['135', 'k135', () => calcValue(135, 'quick'), 'quick'],
+];
+CALC_KEYS.forEach(([label, area, fn, cls]) => {
+  const b = document.createElement('button');
+  b.textContent = label; b.style.gridArea = area; if (cls) b.className = cls;
+  b.setAttribute('aria-label', { '⌫': '한 글자 지우기', C: '식 지우기', '−': '빼기', '+': '더하기', '=': '결과' }[label] || label);
+  b.addEventListener('click', fn);
+  $('#cKeys').appendChild(b);
+});
 
 function fmt(s) {
   s = Math.floor(s);
@@ -1082,6 +1243,7 @@ $('#undoBtn').addEventListener('click', doUndo);
 $('#eraseBtn').addEventListener('click', erase);
 $('#notesBtn').addEventListener('click', toggleNotes);
 $('#hintBtn').addEventListener('click', hint);
+$('#calcBtn').addEventListener('click', () => toggleCalc());
 
 // 클릭 후 버튼에 포커스가 남아 Space/Enter가 버튼을 다시 누르지 않도록
 document.addEventListener('pointerup', () => { if (document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.blur(); });
@@ -1123,6 +1285,24 @@ const ARROW = {
   ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
   KeyI: [-1, 0], KeyK: [1, 0], KeyJ: [0, -1], KeyL: [0, 1],
 };
+// 계산기가 열려 있을 때의 키. 처리했으면 true
+function calcKey(e) {
+  const arrow = ARROW[e.key] || ARROW[e.code];
+  const m = /^(Digit|Numpad)([0-9])$/.exec(e.code);
+  let d = m ? +m[2] : LETTER_DIGIT[e.code] ?? (e.code === 'KeyV' ? 0 : null);
+  if (d === null && /^[0-9]$/.test(e.key)) d = +e.key;
+  if (e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '+') calcOp('+');
+  else if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-') calcOp('-');
+  else if (e.key === 'Enter') calcEquals();
+  else if (e.key === 'Backspace') { if (e.shiftKey) calcClear(); else calcBack(); }
+  else if (e.key === 'Delete') calcBack();
+  else if (e.key === 'Escape') toggleCalc(false);
+  else if (e.code === 'Space') calcValue(S.cages[of[sel]].sum, 'cage');
+  else if (arrow) move(arrow[0], arrow[1]);
+  else if (d !== null) calcDigit(d);
+  else return false;
+  return true;
+}
 document.addEventListener('keydown', e => {
   if (!S) return;
   const open = [...document.querySelectorAll('.overlay')].find(o => !o.hidden);
@@ -1135,6 +1315,8 @@ document.addEventListener('keydown', e => {
   }
   if ((e.metaKey || e.ctrlKey) && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) { e.preventDefault(); doUndo(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Tab') { e.preventDefault(); toggleCalc(); return; }
+  if (calcOpen) { if (calcKey(e)) e.preventDefault(); return; }
   // 물리 키 위치(e.code) 기준이라 한글 입력 상태에서도 동작
   const m = /^(Digit|Numpad)([1-9])$/.exec(e.code);
   const digit = m ? +m[2] : LETTER_DIGIT[e.code] || (e.key >= '1' && e.key <= '9' ? +e.key : 0);
